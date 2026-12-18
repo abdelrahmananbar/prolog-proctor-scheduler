@@ -1,112 +1,83 @@
-help1(_,[],[]).
-help1(X,[ta(Y,Z)|T],[Y|R]):-
-X\=Z,
-help1(X,T,R).
-help1(X,[ta(_,X)|T],Z):-
-help1(X,T,Z).
+/*  Assigning teaching assistants to proctor quizzes.
 
-mem(H,[H|_]).
-mem(X,[_|T]):-mem(X,T).
+    Data
+      ta(Name, DayOff)            a TA and their weekly day off
+      day(Day, Slots)             a teaching day; Slots lists, for each of the
+                                  day's slots, the TAs teaching in it
+      quiz(Course, Day, Slot, N)  a quiz that needs N proctors
 
-help2([],_,[]).
-help2([H|T],M,[H|R]):-
-\+mem(H,M),
-help2(T,M,R).
-help2([H|T],M,R):-
-mem(H,M),
-help2(T,M,R).
+    Main predicate
+      assign_proctors(+AllTAs, +Quizzes, +TeachingSchedule, -ProctoringSchedule)
 
-help3(_,[],[]).
-help3(Y,[H|T],[R|Z]):-
-help2(Y,H,F),
-permutation(F,R),
-help3(Y,T,Z).
+    A TA can proctor a quiz only if it is not their day off and they are not
+    teaching in that slot. A TA can proctor at most one quiz per slot.
+    ProctoringSchedule is a list of proctors(Quiz, TAs). On backtracking,
+    every valid assignment is produced.
+*/
 
-free_schedule(_,[],[]).
-free_schedule(AllTAs, [day(X,Y)|T], [day(X,R)|Result]):-
-help1(X,AllTAs,Available),
-help3(Available,Y,R),
-free_schedule(AllTAs,T,Result).
+%!  free_schedule(+AllTAs, +TeachingSchedule, -FreeSchedule)
+%
+%   For every day and slot, the TAs who are free: working that day and not
+%   teaching in that slot. Each slot's list is a permutation of the free TAs,
+%   so backtracking produces every ordering.
+free_schedule(_, [], []).
+free_schedule(AllTAs, [day(Day, Teaching) | Days], [day(Day, Free) | FreeDays]) :-
+    working_on(Day, AllTAs, Working),
+    free_slots(Working, Teaching, Free),
+    free_schedule(AllTAs, Days, FreeDays).
 
-helper4(_,[],[]).
-helper4(X,[day(X,Y)|_],Y).
-helper4(X,[day(Y,_)|T],R):-
-X\=Y,
-helper4(X,T,R).
+%   The names of the TAs whose day off is not Day, in their original order.
+working_on(Day, AllTAs, Names) :-
+    findall(Name, (member(ta(Name, DayOff), AllTAs), DayOff \== Day), Names).
 
+free_slots(_, [], []).
+free_slots(Working, [Teaching | Slots], [Free | FreeSlots]) :-
+    subtract(Working, Teaching, Available),
+    permutation(Available, Free),
+    free_slots(Working, Slots, FreeSlots).
 
-helper5(X,X,[H|_],H).
-helper5(X,Acc,[_|T],R):-
-X\=Acc,
-Acc1 is Acc +1,
-helper5(X,Acc1,T,R).
+%!  assign_quiz(+Quiz, +FreeSchedule, -AssignedTAs)
+%
+%   Chooses the quiz's number of proctors, in order, from the TAs free in its
+%   day and slot. Fails if too few are free.
+assign_quiz(quiz(_, Day, Slot, Count), FreeSchedule, AssignedTAs) :-
+    memberchk(day(Day, FreeSlots), FreeSchedule),
+    nth1(Slot, FreeSlots, Free),
+    length(Free, Available),
+    Available >= Count,
+    length(AssignedTAs, Count),
+    choose(AssignedTAs, Free).
 
-helper6(X,List,R):-
-helper5(X,1,List,R).
+%   choose(?Chosen, +From): Chosen is an ordered selection of distinct items of From.
+choose([], _).
+choose([X | Xs], From) :-
+    select(X, From, Rest),
+    choose(Xs, Rest).
 
-permutation2(List,Result,Y):-
-length(List,R),
-R>=Y,
-helperperm2(List,Result,Y,0).
+%!  assign_quizzes(+Quizzes, +FreeSchedule, -ProctoringSchedule)
+%
+%   Assigns proctors quiz by quiz. Once TAs are assigned, they are no longer
+%   free in that slot, so they cannot proctor a second quiz at the same time.
+assign_quizzes([], _, []).
+assign_quizzes([Quiz | Quizzes], FreeSchedule, [proctors(Quiz, TAs) | Rest]) :-
+    assign_quiz(Quiz, FreeSchedule, TAs),
+    Quiz = quiz(_, Day, Slot, _),
+    mark_busy(Day, Slot, TAs, FreeSchedule, Updated),
+    assign_quizzes(Quizzes, Updated, Rest).
 
-helperperm2(_,[],Y,Y).
-helperperm2(List, [X|Perm],Y,Acc) :-
-	Acc <Y,
-	Acc1 is Acc+1,
-    select(X, List, Rest),
-    helperperm2(Rest, Perm,Y,Acc1).
+%   mark_busy(+Day, +Slot, +TAs, +FreeSchedule, -Updated): removes TAs from
+%   the free list of Day's Slot.
+mark_busy(Day, Slot, TAs, FreeSchedule, Updated) :-
+    selectchk(day(Day, Slots), FreeSchedule, day(Day, NewSlots), Updated),
+    nth1(Slot, Slots, Free, OtherSlots),
+    subtract(Free, TAs, StillFree),
+    nth1(Slot, NewSlots, StillFree, OtherSlots).
 
-assign_quiz(quiz(_,X,Y,K), FreeSchedule, AssignedTAs) :-
-helper4(X, FreeSchedule,Result1),
-helper6(Y,Result1,Result2),
-permutation2(Result2,AssignedTAs,K).
-
-remove1(_,_,_,[],[]).
-remove1(X,Y,R,[H|T],[H|K]):-
-H=day(A,_),
-X\=A,
-remove1(X,Y,R,T,K).
-remove1(X,Y,R,[H|T],[day(X,Z)|T]):-
-H=day(X,F),
-remove2(Y,R,F,Z).
-
-remove2(Y,R,F,Z):-
-helper10(Y,R,F,Z,1).
-
-
-helper10(Y,R,[H|T],[H|Result],Acc):-
-Acc<Y,
-Acc1 is Acc+1,
-helper10(Y,R,T,Result,Acc1).
-helper10(Y,R,[H|T],[X|T],Y):-
-remove3(R,H,X).
-
-delete1(X,[X|R],R).
-delete1(X,[Y|R],[Y|S]) :- delete1(X,R,S).
-
-remove3([],F,F).
-remove3([H|T],M,Result):-
-delete1(H,M,F),
-remove3(T,F,Result).
-
-assign_quizzes([],_,[]).
-assign_quizzes([X|T1], FreeSchedule, [proctors(X,R)|Result]):-
-
-assign_quiz(X, FreeSchedule, R),
-X=quiz(_,L,Y,_),
-remove1(L,Y,R,FreeSchedule,Final),
-assign_quizzes(T1, Final, Result).
-
-assign_proctors(AllTAs, Quizzes, TeachingSchedule, ProctoringSchedule):-
-free_schedule(AllTAs, TeachingSchedule, FreeSchedule),!,
-assign_quizzes(Quizzes, FreeSchedule, ProctoringSchedule) .
-
-first(_,0,[]).
-first([H|T],R,[H|Result]):-
-R>0,
-R1 is R-1,
-first(T,R1,Result).
-
-alpha(Result2,K,Result):-
-permutation(Result2,Final),
-first(Final,K,Result).
+%!  assign_proctors(+AllTAs, +Quizzes, +TeachingSchedule, -ProctoringSchedule)
+%
+%   The free schedule is fixed to its first ordering; the quiz assignments
+%   then enumerate every valid choice of proctors.
+assign_proctors(AllTAs, Quizzes, TeachingSchedule, ProctoringSchedule) :-
+    free_schedule(AllTAs, TeachingSchedule, FreeSchedule),
+    !,
+    assign_quizzes(Quizzes, FreeSchedule, ProctoringSchedule).

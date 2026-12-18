@@ -1,0 +1,14 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container: swipl:latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: swipl -g run_tests -t halt tests/test_ta_proctoring.pl
+      - run: swipl demo.pl
